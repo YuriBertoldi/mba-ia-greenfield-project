@@ -1,7 +1,7 @@
 ---
 scope_type: phase
 related_phases: [3]
-status: pending
+status: decided
 date: 2026-12-09
 scope_description: "Backend foundation for video upload and processing: object storage, background job queue, direct-to-storage resumable upload of up to 10GB, automatic draft pre-registration, FFmpeg worker (duration, metadata, thumbnail), unique public URL id, Range-based streaming and download."
 ---
@@ -44,7 +44,9 @@ Fixed by prior documents (not reopened here): Object Storage is **S3-compatible 
 
 **Recommendation:** Option A — it is the only option that meets both the 10GB size and the resume requirement without adding a service, and it keeps the API out of the data path entirely, because the API only signs URLs and finalizes the upload.
 
-**Decision:** _[pending]_
+**Decision:** A (S3 Multipart Upload with presigned part URLs)
+
+**Libraries:** `@aws-sdk/client-s3@^3`, `@aws-sdk/s3-request-presigner@^3`
 
 ---
 
@@ -70,7 +72,9 @@ Fixed by prior documents (not reopened here): Object Storage is **S3-compatible 
 
 **Recommendation:** Option A — the presigner signs `UploadPartCommand` directly, which is exactly the TD-01 handshake, and the same client works unchanged against AWS S3 in production.
 
-**Decision:** _[pending]_
+**Decision:** A (AWS SDK for JavaScript v3)
+
+**Libraries:** `@aws-sdk/client-s3@^3`, `@aws-sdk/s3-request-presigner@^3`
 
 ---
 
@@ -101,7 +105,9 @@ Fixed by prior documents (not reopened here): Object Storage is **S3-compatible 
 
 **Recommendation:** Option A — BullMQ gives the retry/backoff and job-state semantics TD-09 needs out of the box through an official Nest module, at the cost of one lightweight Redis container.
 
-**Decision:** _[pending]_
+**Decision:** A (BullMQ on Redis)
+
+**Libraries:** `bullmq@^6`, `@nestjs/bullmq@^12`
 
 ---
 
@@ -132,7 +138,9 @@ Fixed by prior documents (not reopened here): Object Storage is **S3-compatible 
 
 **Recommendation:** Option A — it honors the separate-container architecture while reusing the existing NestJS module, config and test foundation, without introducing monorepo tooling.
 
-**Decision:** _[pending]_
+**Decision:** A (Same codebase, separate entrypoint and Compose service)
+
+**Libraries:** —
 
 ---
 
@@ -158,7 +166,9 @@ Fixed by prior documents (not reopened here): Object Storage is **S3-compatible 
 
 **Recommendation:** Option A — the completion request is already mandatory in the multipart protocol, so enqueueing there keeps the trigger in application code, portable across S3 providers and covered by e2e tests.
 
-**Decision:** _[pending]_
+**Decision:** A (API enqueues the job when it completes the multipart upload)
+
+**Libraries:** —
 
 ---
 
@@ -189,7 +199,9 @@ Fixed by prior documents (not reopened here): Object Storage is **S3-compatible 
 
 **Recommendation:** Option A — reading through a presigned URL lets FFmpeg seek with Range requests instead of copying up to 10GB per job, and direct `spawn` avoids depending on the deprecated `fluent-ffmpeg`.
 
-**Decision:** _[pending]_
+**Decision:** A (Direct `ffprobe`/`ffmpeg` spawn over a presigned GET URL)
+
+**Libraries:** — (system `ffmpeg` package in the image)
 
 ---
 
@@ -220,7 +232,9 @@ Fixed by prior documents (not reopened here): Object Storage is **S3-compatible 
 
 **Recommendation:** Option A — it is the only option that is short, non-enumerable and backed by a database uniqueness guarantee, with no new dependency.
 
-**Decision:** _[pending]_
+**Decision:** A (Random 11-char base64url id + unique index + retry)
+
+**Libraries:** —
 
 ---
 
@@ -246,7 +260,9 @@ Fixed by prior documents (not reopened here): Object Storage is **S3-compatible 
 
 **Recommendation:** Option A — it keeps the storage private and the networking on Compose service names, gives a single enforcement point for the visibility rules coming in Phase 04/05, and makes the Range/206 contract a tested part of the API.
 
-**Decision:** _[pending]_
+**Decision:** A (API Range proxy with `206 Partial Content`)
+
+**Libraries:** —
 
 ---
 
@@ -277,7 +293,9 @@ Fixed by prior documents (not reopened here): Object Storage is **S3-compatible 
 
 **Recommendation:** Option A — four states cover every user-visible situation, and the retry and backoff policy relies on the queue's native job semantics (TD-03) instead of duplicating them in the database.
 
-**Decision:** _[pending]_
+**Decision:** A (`draft → processing → ready | error` + queue retries)
+
+**Libraries:** `bullmq@^6`
 
 ---
 
@@ -303,7 +321,9 @@ Fixed by prior documents (not reopened here): Object Storage is **S3-compatible 
 
 **Recommendation:** Option A — server-defined parts keep the client simple and predictable, and the double check enforces the 10GB rule even though the API never sees the bytes.
 
-**Decision:** _[pending]_
+**Decision:** A (Server-defined 64MiB parts + declared and actual size check)
+
+**Libraries:** —
 
 ---
 
@@ -311,13 +331,13 @@ Fixed by prior documents (not reopened here): Object Storage is **S3-compatible 
 
 | ID | Scope | Decision | Recommendation | Choice |
 |----|-------|----------|---------------|--------|
-| TD-01 | Cross-layer | Upload Protocol for Files up to 10GB | S3 Multipart with presigned part URLs | _[pending]_ |
-| TD-02 | Backend | Object Storage Client Library | AWS SDK v3 (`@aws-sdk/client-s3` + presigner) | _[pending]_ |
-| TD-03 | Backend | Message Queue Technology | BullMQ on Redis | _[pending]_ |
-| TD-04 | Repo-wide | Video Worker Runtime and Deployment | Same codebase, separate entrypoint and Compose service | _[pending]_ |
-| TD-05 | Backend | Processing Trigger | API enqueues on multipart completion | _[pending]_ |
-| TD-06 | Backend | Media Inspection and Thumbnail Tooling | Direct `ffprobe`/`ffmpeg` spawn over presigned URL | _[pending]_ |
-| TD-07 | Cross-layer | Unique Public URL Identifier | Random 11-char base64url + unique index | _[pending]_ |
-| TD-08 | Cross-layer | Streaming and Download Delivery | API Range proxy (`206`) | _[pending]_ |
-| TD-09 | Backend | Video Status Lifecycle and Failure Handling | `draft → processing → ready/error` + queue retries | _[pending]_ |
-| TD-10 | Cross-layer | Upload Limits and Part-Size Policy | Server-defined 64MiB parts + double size check | _[pending]_ |
+| TD-01 | Cross-layer | Upload Protocol for Files up to 10GB | S3 Multipart with presigned part URLs | A (S3 Multipart Upload with presigned part URLs) |
+| TD-02 | Backend | Object Storage Client Library | AWS SDK v3 (`@aws-sdk/client-s3` + presigner) | A (AWS SDK for JavaScript v3) |
+| TD-03 | Backend | Message Queue Technology | BullMQ on Redis | A (BullMQ on Redis) |
+| TD-04 | Repo-wide | Video Worker Runtime and Deployment | Same codebase, separate entrypoint and Compose service | A (Same codebase, separate entrypoint and Compose service) |
+| TD-05 | Backend | Processing Trigger | API enqueues on multipart completion | A (API enqueues the job when it completes the multipart upload) |
+| TD-06 | Backend | Media Inspection and Thumbnail Tooling | Direct `ffprobe`/`ffmpeg` spawn over presigned URL | A (Direct `ffprobe`/`ffmpeg` spawn over a presigned GET URL) |
+| TD-07 | Cross-layer | Unique Public URL Identifier | Random 11-char base64url + unique index | A (Random 11-char base64url id + unique index + retry) |
+| TD-08 | Cross-layer | Streaming and Download Delivery | API Range proxy (`206`) | A (API Range proxy with `206 Partial Content`) |
+| TD-09 | Backend | Video Status Lifecycle and Failure Handling | `draft → processing → ready/error` + queue retries | A (`draft → processing → ready | error` + queue retries) |
+| TD-10 | Cross-layer | Upload Limits and Part-Size Policy | Server-defined 64MiB parts + double size check | A (Server-defined 64MiB parts + declared and actual size check) |

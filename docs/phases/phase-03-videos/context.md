@@ -3,7 +3,8 @@ kind: phase
 name: phase-03-videos
 sources_mtime:
   docs/project-plan.md: "2026-12-09T19:54:21-03:00"
-  docs/decisions/technical-decisions-phase-03-videos.md: "2026-12-09T20:32:52-03:00"
+  docs/decisions/technical-decisions-phase-03-videos.md: "2026-12-09T20:43:02-03:00"
+  docs/phases/phase-03-videos/library-refs.md: "2026-12-09T20:44:05-03:00"
   docs/decisions/technical-decisions-phase-02-auth.md: "2026-12-09T20:22:21-03:00"
   docs/decisions/technical-decisions-phase-01-configuracao-base.md: "2026-12-09T20:22:21-03:00"
   docs/decisions/technical-decisions-openapi-docs-nestjs.md: "2026-12-09T20:22:21-03:00"
@@ -49,16 +50,16 @@ sources_mtime:
 
 | Ref | Source | Scope | Topic | Status | Decision | Libraries |
 |-----|--------|-------|-------|--------|----------|-----------|
-| phase-03-videos/TD-01 | technical-decisions-phase-03-videos.md | Cross-layer | Upload Protocol for Files up to 10GB | pending | — | — |
-| phase-03-videos/TD-02 | technical-decisions-phase-03-videos.md | Backend | Object Storage Client Library | pending | — | — |
-| phase-03-videos/TD-03 | technical-decisions-phase-03-videos.md | Backend | Message Queue Technology | pending | — | — |
-| phase-03-videos/TD-04 | technical-decisions-phase-03-videos.md | Repo-wide | Video Worker Runtime and Deployment | pending | — | — |
-| phase-03-videos/TD-05 | technical-decisions-phase-03-videos.md | Backend | Processing Trigger | pending | — | — |
-| phase-03-videos/TD-06 | technical-decisions-phase-03-videos.md | Backend | Media Inspection and Thumbnail Tooling | pending | — | — |
-| phase-03-videos/TD-07 | technical-decisions-phase-03-videos.md | Cross-layer | Unique Public URL Identifier | pending | — | — |
-| phase-03-videos/TD-08 | technical-decisions-phase-03-videos.md | Cross-layer | Streaming and Download Delivery | pending | — | — |
-| phase-03-videos/TD-09 | technical-decisions-phase-03-videos.md | Backend | Video Status Lifecycle and Failure Handling | pending | — | — |
-| phase-03-videos/TD-10 | technical-decisions-phase-03-videos.md | Cross-layer | Upload Limits and Part-Size Policy | pending | — | — |
+| phase-03-videos/TD-01 | technical-decisions-phase-03-videos.md | Cross-layer | Upload Protocol for Files up to 10GB | decided | A (S3 Multipart presigned part URLs) | @aws-sdk/client-s3@^3, @aws-sdk/s3-request-presigner@^3 |
+| phase-03-videos/TD-02 | technical-decisions-phase-03-videos.md | Backend | Object Storage Client Library | decided | A (AWS SDK v3) | @aws-sdk/client-s3@^3, @aws-sdk/s3-request-presigner@^3 |
+| phase-03-videos/TD-03 | technical-decisions-phase-03-videos.md | Backend | Message Queue Technology | decided | A (BullMQ on Redis) | bullmq@^6, @nestjs/bullmq@^12 |
+| phase-03-videos/TD-04 | technical-decisions-phase-03-videos.md | Repo-wide | Video Worker Runtime and Deployment | decided | A (Same codebase, separate entrypoint + Compose service) | — |
+| phase-03-videos/TD-05 | technical-decisions-phase-03-videos.md | Backend | Processing Trigger | decided | A (API enqueues on multipart completion) | — |
+| phase-03-videos/TD-06 | technical-decisions-phase-03-videos.md | Backend | Media Inspection and Thumbnail Tooling | decided | A (Direct ffprobe/ffmpeg spawn over presigned GET URL) | — |
+| phase-03-videos/TD-07 | technical-decisions-phase-03-videos.md | Cross-layer | Unique Public URL Identifier | decided | A (Random 11-char base64url + unique index + retry) | — |
+| phase-03-videos/TD-08 | technical-decisions-phase-03-videos.md | Cross-layer | Streaming and Download Delivery | decided | A (API Range proxy, 206) | — |
+| phase-03-videos/TD-09 | technical-decisions-phase-03-videos.md | Backend | Video Status Lifecycle and Failure Handling | decided | A (draft → processing → ready/error + queue retries) | bullmq@^6 |
+| phase-03-videos/TD-10 | technical-decisions-phase-03-videos.md | Cross-layer | Upload Limits and Part-Size Policy | decided | A (Server-defined 64MiB parts + double size check) | — |
 
 _Source files:_
 
@@ -80,7 +81,65 @@ _Source files:_
 
 ## Decisions Detail
 
-_No decided TDs yet — all ten TDs of `phase-03-videos` are pending (see Decisions Index)._
+### phase-03-videos/TD-01
+
+**Recommendation:** it is the only option that meets both the 10GB size and the resume requirement without adding a service, and it keeps the API out of the data path entirely, because the API only signs URLs and finalizes the upload.
+
+**Libraries:** `@aws-sdk/client-s3@^3`, `@aws-sdk/s3-request-presigner@^3`
+
+### phase-03-videos/TD-02
+
+**Recommendation:** the presigner signs `UploadPartCommand` directly, which is exactly the TD-01 handshake, and the same client works unchanged against AWS S3 in production.
+
+**Libraries:** `@aws-sdk/client-s3@^3`, `@aws-sdk/s3-request-presigner@^3`
+
+### phase-03-videos/TD-03
+
+**Recommendation:** BullMQ gives the retry/backoff and job-state semantics TD-09 needs out of the box through an official Nest module, at the cost of one lightweight Redis container.
+
+**Libraries:** `bullmq@^6`, `@nestjs/bullmq@^12`
+
+### phase-03-videos/TD-04
+
+**Recommendation:** it honors the separate-container architecture while reusing the existing NestJS module, config and test foundation, without introducing monorepo tooling.
+
+**Libraries:** —
+
+### phase-03-videos/TD-05
+
+**Recommendation:** the completion request is already mandatory in the multipart protocol, so enqueueing there keeps the trigger in application code, portable across S3 providers and covered by e2e tests.
+
+**Libraries:** —
+
+### phase-03-videos/TD-06
+
+**Recommendation:** reading through a presigned URL lets FFmpeg seek with Range requests instead of copying up to 10GB per job, and direct `spawn` avoids depending on the deprecated `fluent-ffmpeg`.
+
+**Libraries:** — (system `ffmpeg` package in the image)
+
+### phase-03-videos/TD-07
+
+**Recommendation:** it is the only option that is short, non-enumerable and backed by a database uniqueness guarantee, with no new dependency.
+
+**Libraries:** —
+
+### phase-03-videos/TD-08
+
+**Recommendation:** it keeps the storage private and the networking on Compose service names, gives a single enforcement point for the visibility rules coming in Phase 04/05, and makes the Range/206 contract a tested part of the API.
+
+**Libraries:** —
+
+### phase-03-videos/TD-09
+
+**Recommendation:** four states cover every user-visible situation, and the retry and backoff policy relies on the queue's native job semantics (TD-03) instead of duplicating them in the database.
+
+**Libraries:** `bullmq@^6`
+
+### phase-03-videos/TD-10
+
+**Recommendation:** server-defined parts keep the client simple and predictable, and the double check enforces the 10GB rule even though the API never sees the bytes.
+
+**Libraries:** —
 
 ## Inherited Decisions Detail
 
