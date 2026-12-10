@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 3/14 completed
+**SIs:** 4/14 completed
 
 ### SI-03.1 — Correção da baseline de qualidade (migrations spec + lint)
 - **Status:** completed
@@ -27,9 +27,11 @@
   - `size_bytes` is `bigint` with a transformer to `number` (10GiB < 2^53).
 
 ### SI-03.4 — `StorageModule` (cliente S3 para MinIO)
-- **Status:** pending
-- **Tests:** —
-- **Observations:** none
+- **Status:** completed
+- **Tests:** 4/4 passing (storage.service.integration-spec.ts against real MinIO)
+- **Observations:**
+  - Two S3Clients: INTERNAL (commands) and PUBLIC_SIGNER (only signs client-facing URLs), both `forcePathStyle`.
+  - S3 `InvalidPart`/`InvalidPartOrder`/`EntityTooSmall`/`NoSuchUpload` map to `InvalidUploadPartsException` (400).
 
 ### SI-03.5 — Identificador público e criação do rascunho
 - **Status:** pending
