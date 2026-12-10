@@ -161,7 +161,7 @@ Entregar o ciclo de vida técnico de um vídeo. O dono pré-cadastra o vídeo co
 
 **Technical actions:**
 
-1. Criar `src/videos/public-id.util.ts`: `generatePublicId()` com 11 caracteres base64url a partir de `crypto.randomBytes(9)` (per `phase-03-videos/TD-07`)
+1. Criar `src/videos/public-id.util.ts`: `generatePublicId()` com 11 caracteres base64url a partir de `crypto.randomBytes(8)` (64 bits; 8 bytes codificam exatamente 11 caracteres base64url) (per `phase-03-videos/TD-07`)
 2. Criar `src/videos/videos.service.ts` com `createDraft(...)`: insere o `Video` com status `draft` e, em violação `23505` no índice de `public_id`, gera um novo id (até 5 tentativas). O título é derivado automaticamente do nome do arquivo sem extensão, truncado em 100 caracteres (pré-cadastro automático, sem input extra do usuário)
 3. Métodos de leitura usados pelas próximas SIs: `findByPublicId`, `findOwnedByPublicId(publicId, userId)` (join com `channels.user_id`) e `findById`
 

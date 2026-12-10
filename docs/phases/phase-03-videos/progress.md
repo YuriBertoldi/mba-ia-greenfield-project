@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 4/14 completed
+**SIs:** 5/14 completed
 
 ### SI-03.1 — Correção da baseline de qualidade (migrations spec + lint)
 - **Status:** completed
@@ -34,9 +34,11 @@
   - S3 `InvalidPart`/`InvalidPartOrder`/`EntityTooSmall`/`NoSuchUpload` map to `InvalidUploadPartsException` (400).
 
 ### SI-03.5 — Identificador público e criação do rascunho
-- **Status:** pending
-- **Tests:** —
-- **Observations:** none
+- **Status:** completed
+- **Tests:** 15/15 passing (public-id.util.spec.ts, videos.service.spec.ts, videos.service.integration-spec.ts)
+- **Observations:**
+  - Plan correction: `randomBytes(9)` encodes to 12 base64url characters, not 11; implemented with `randomBytes(8)` (64 bits, exactly 11 characters) and fixed the plan text.
+  - Collision retry is proven against the real unique index (integration test forces a repeated id).
 
 ### SI-03.6 — `POST /videos`: pré-cadastro e início do upload
 - **Status:** pending
