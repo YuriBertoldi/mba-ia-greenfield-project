@@ -1,4 +1,12 @@
-import { Body, Controller, HttpCode, HttpStatus, Post } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Post,
+} from '@nestjs/common';
 import {
   ApiBearerAuth,
   ApiExtraModels,
@@ -12,6 +20,11 @@ import type { JwtPayload } from '../auth/auth.types';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { ApiErrorEnvelope } from '../common/openapi/api-error-envelope.dto';
 import { CreateVideoUploadDto } from './dto/create-video-upload.dto';
+import { SignUploadPartsDto } from './dto/sign-upload-parts.dto';
+import {
+  SignedUploadPartsResponseDto,
+  UploadedPartsResponseDto,
+} from './dto/upload-parts-response.dto';
 import { VideoUploadResponseDto } from './dto/video-upload-response.dto';
 import { VideoUploadsService } from './video-uploads.service';
 
@@ -58,5 +71,82 @@ export class VideosController {
     @Body() dto: CreateVideoUploadDto,
   ): Promise<VideoUploadResponseDto> {
     return this.videoUploadsService.startUpload(user.sub, dto);
+  }
+
+  @Post(':publicId/upload/parts')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Sign upload part URLs',
+    description:
+      'Returns presigned URLs to PUT the given parts directly to the object storage. Only the owner can sign parts, and only while the video is a draft.',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Presigned part URLs',
+    type: SignedUploadPartsResponseDto,
+  })
+  @ApiResponse({
+    status: 400,
+    description: 'Validation failed or part number outside 1..partCount',
+    schema: ERROR_SCHEMA,
+  })
+  @ApiResponse({
+    status: 401,
+    description: 'Missing or invalid access token',
+    schema: ERROR_SCHEMA,
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'Video not found or not owned by the caller',
+    schema: ERROR_SCHEMA,
+  })
+  @ApiResponse({
+    status: 409,
+    description: 'The upload is not in progress',
+    schema: ERROR_SCHEMA,
+  })
+  async signParts(
+    @CurrentUser() user: JwtPayload,
+    @Param('publicId') publicId: string,
+    @Body() dto: SignUploadPartsDto,
+  ): Promise<SignedUploadPartsResponseDto> {
+    return this.videoUploadsService.signParts(
+      user.sub,
+      publicId,
+      dto.partNumbers,
+    );
+  }
+
+  @Get(':publicId/upload/parts')
+  @ApiOperation({
+    summary: 'List uploaded parts',
+    description:
+      'Lists the parts already stored for the upload in progress, so an interrupted upload can resume by sending only the missing parts.',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Parts already uploaded',
+    type: UploadedPartsResponseDto,
+  })
+  @ApiResponse({
+    status: 401,
+    description: 'Missing or invalid access token',
+    schema: ERROR_SCHEMA,
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'Video not found or not owned by the caller',
+    schema: ERROR_SCHEMA,
+  })
+  @ApiResponse({
+    status: 409,
+    description: 'The upload is not in progress',
+    schema: ERROR_SCHEMA,
+  })
+  async listUploadedParts(
+    @CurrentUser() user: JwtPayload,
+    @Param('publicId') publicId: string,
+  ): Promise<UploadedPartsResponseDto> {
+    return this.videoUploadsService.listUploadedParts(user.sub, publicId);
   }
 }

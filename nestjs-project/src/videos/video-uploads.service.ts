@@ -3,14 +3,24 @@ import type { ConfigType } from '@nestjs/config';
 import { ChannelNotFoundException } from '../channels/channels.exceptions';
 import { ChannelsService } from '../channels/channels.service';
 import videoConfig from '../config/video.config';
+import { InvalidUploadPartsException } from '../storage/storage.exceptions';
 import { StorageService } from '../storage/storage.service';
 import type { CreateVideoUploadDto } from './dto/create-video-upload.dto';
 import { toVideoResponse } from './dto/video-response.dto';
+import type {
+  SignedUploadPartsResponseDto,
+  UploadedPartsResponseDto,
+} from './dto/upload-parts-response.dto';
 import type { VideoUploadResponseDto } from './dto/video-upload-response.dto';
+import type { Video } from './entities/video.entity';
 import { computeUploadLayout } from './upload-layout.util';
 import { VideoStatus } from './video-status.enum';
 import { MAX_PARTS_PER_REQUEST } from './videos.constants';
-import { UploadTooLargeException } from './videos.exceptions';
+import {
+  UploadTooLargeException,
+  VideoNotFoundException,
+  VideoUploadNotInProgressException,
+} from './videos.exceptions';
 import { VideosService } from './videos.service';
 
 /**
@@ -66,5 +76,79 @@ export class VideoUploadsService {
       video: toVideoResponse(saved),
       upload: { ...layout, maxPartsPerRequest: MAX_PARTS_PER_REQUEST },
     };
+  }
+
+  /** Presigned PUT URLs for the requested parts of an upload in progress. */
+  async signParts(
+    userId: string,
+    publicId: string,
+    partNumbers: number[],
+  ): Promise<SignedUploadPartsResponseDto> {
+    const { video, uploadId } = await this.findUploadInProgress(
+      userId,
+      publicId,
+    );
+    const { partCount } = this.layoutOf(video);
+    const outOfRange = partNumbers.filter((n) => n < 1 || n > partCount);
+    if (outOfRange.length > 0) {
+      throw new InvalidUploadPartsException(
+        `Part numbers must be between 1 and ${partCount}: ${outOfRange.join(', ')}`,
+      );
+    }
+
+    const expiresAt = new Date(
+      Date.now() + this.storageService.presignedUrlExpirationSeconds * 1000,
+    );
+    const parts = await Promise.all(
+      [...partNumbers]
+        .sort((a, b) => a - b)
+        .map(async (partNumber) => ({
+          partNumber,
+          url: await this.storageService.presignUploadPart(
+            video.storage_key,
+            uploadId,
+            partNumber,
+          ),
+        })),
+    );
+    return { parts, expiresAt: expiresAt.toISOString() };
+  }
+
+  /** Parts already in the storage, so an interrupted upload can resume. */
+  async listUploadedParts(
+    userId: string,
+    publicId: string,
+  ): Promise<UploadedPartsResponseDto> {
+    const { video, uploadId } = await this.findUploadInProgress(
+      userId,
+      publicId,
+    );
+    const parts = await this.storageService.listUploadedParts(
+      video.storage_key,
+      uploadId,
+    );
+    return { parts };
+  }
+
+  private async findUploadInProgress(
+    userId: string,
+    publicId: string,
+  ): Promise<{ video: Video; uploadId: string }> {
+    const video = await this.videosService.findOwnedByPublicId(
+      publicId,
+      userId,
+    );
+    if (!video) throw new VideoNotFoundException();
+    if (video.status !== VideoStatus.DRAFT || !video.upload_id) {
+      throw new VideoUploadNotInProgressException();
+    }
+    return { video, uploadId: video.upload_id };
+  }
+
+  private layoutOf(video: Video): { partSize: number; partCount: number } {
+    return computeUploadLayout(
+      video.size_bytes,
+      this.config.uploadPartSizeBytes,
+    );
   }
 }

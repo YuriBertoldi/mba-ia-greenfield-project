@@ -98,4 +98,94 @@ describe('Videos (e2e)', () => {
       expect(await dataSource.getRepository(Video).count()).toBe(1);
     });
   });
+
+  async function startSmallUpload(
+    bytes: Buffer,
+    token = ownerToken,
+  ): Promise<StartUploadBody> {
+    const res = await startUpload(
+      {
+        fileName: 'clip.mp4',
+        fileSize: bytes.length,
+        contentType: 'video/mp4',
+      },
+      token,
+    ).expect(201);
+    return responseBody<StartUploadBody>(res);
+  }
+
+  function signParts(
+    publicId: string,
+    partNumbers: unknown[],
+    token = ownerToken,
+  ): request.Test {
+    return request(app.getHttpServer())
+      .post(`/videos/${publicId}/upload/parts`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ partNumbers });
+  }
+
+  async function putPart(url: string, bytes: Buffer): Promise<string> {
+    const response = await fetch(url, {
+      method: 'PUT',
+      body: new Uint8Array(bytes),
+    });
+    expect(response.status).toBe(200);
+    return response.headers.get('etag') ?? '';
+  }
+
+  describe('upload parts', () => {
+    const bytes = Buffer.from('fake video bytes');
+
+    it('should sign a part, accept the PUT in the storage and list it', async () => {
+      const { video } = await startSmallUpload(bytes);
+
+      const signed = responseBody<{
+        parts: { partNumber: number; url: string }[];
+        expiresAt: string;
+      }>(await signParts(video.publicId, [1]).expect(200));
+      const etag = await putPart(signed.parts[0].url, bytes);
+      const listed = responseBody<{
+        parts: { partNumber: number; etag: string; size: number }[];
+      }>(
+        await request(app.getHttpServer())
+          .get(`/videos/${video.publicId}/upload/parts`)
+          .set('Authorization', `Bearer ${ownerToken}`)
+          .expect(200),
+      );
+
+      expect(listed.parts).toEqual([
+        { partNumber: 1, etag, size: bytes.length },
+      ]);
+    });
+
+    it('should reject part numbers outside 1..partCount', async () => {
+      const { video } = await startSmallUpload(bytes);
+
+      const zero = await signParts(video.publicId, [0]).expect(400);
+      const above = await signParts(video.publicId, [2]).expect(400);
+
+      expect(responseBody(zero).error).toBe('INVALID_UPLOAD_PARTS');
+      expect(responseBody(above).error).toBe('INVALID_UPLOAD_PARTS');
+    });
+
+    it('should answer 404 to a user who does not own the video', async () => {
+      const { video } = await startSmallUpload(bytes);
+
+      const res = await signParts(video.publicId, [1], otherToken).expect(404);
+
+      expect(responseBody(res).error).toBe('VIDEO_NOT_FOUND');
+    });
+
+    it('should answer 409 when the video is not a draft anymore', async () => {
+      const { video } = await startSmallUpload(bytes);
+      await dataSource
+        .getRepository(Video)
+        .update({ id: video.id }, { status: VideoStatus.PROCESSING });
+
+      const res = await signParts(video.publicId, [1]).expect(409);
+
+      expect(responseBody(res).error).toBe('VIDEO_UPLOAD_NOT_IN_PROGRESS');
+    });
+  });
 });

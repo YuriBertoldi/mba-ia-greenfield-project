@@ -8,7 +8,12 @@ import type { MockOf } from '../test/mock-of';
 import type { Video } from './entities/video.entity';
 import { VideoStatus } from './video-status.enum';
 import { VideoUploadsService } from './video-uploads.service';
-import { UploadTooLargeException } from './videos.exceptions';
+import { InvalidUploadPartsException } from '../storage/storage.exceptions';
+import {
+  UploadTooLargeException,
+  VideoNotFoundException,
+  VideoUploadNotInProgressException,
+} from './videos.exceptions';
 import { VideosService } from './videos.service';
 
 const MIB = 1024 ** 2;
@@ -58,7 +63,7 @@ describe('VideoUploadsService', () => {
       | 'headObject'
       | 'deleteObject'
     >
-  >;
+  > & { presignedUrlExpirationSeconds: number };
 
   beforeEach(async () => {
     videosService = {
@@ -77,6 +82,7 @@ describe('VideoUploadsService', () => {
       completeMultipartUpload: jest.fn(),
       headObject: jest.fn(),
       deleteObject: jest.fn(),
+      presignedUrlExpirationSeconds: 3600,
     };
     const moduleRef = await Test.createTestingModule({
       providers: [
@@ -154,6 +160,57 @@ describe('VideoUploadsService', () => {
           status: VideoStatus.ERROR,
         }) as Partial<Video>,
       );
+    });
+  });
+
+  describe('signParts', () => {
+    it('should sign each requested part of the owner draft', async () => {
+      videosService.findOwnedByPublicId.mockResolvedValue(
+        buildVideo({ upload_id: 'upload-1' }),
+      );
+      storageService.presignUploadPart.mockImplementation(
+        (_key: string, _uploadId: string, part: number) =>
+          Promise.resolve(`http://minio:9000/part-${part}`),
+      );
+
+      const result = await service.signParts('user-1', 'aB3dE5fG7hJ', [2, 1]);
+
+      expect(result.parts).toEqual([
+        { partNumber: 1, url: 'http://minio:9000/part-1' },
+        { partNumber: 2, url: 'http://minio:9000/part-2' },
+      ]);
+      expect(Date.parse(result.expiresAt)).toBeGreaterThan(Date.now());
+    });
+
+    it.each([[0], [161]])(
+      'should reject part number %i outside 1..160',
+      async (partNumber) => {
+        videosService.findOwnedByPublicId.mockResolvedValue(
+          buildVideo({ upload_id: 'upload-1' }),
+        );
+
+        await expect(
+          service.signParts('user-1', 'aB3dE5fG7hJ', [partNumber]),
+        ).rejects.toBeInstanceOf(InvalidUploadPartsException);
+      },
+    );
+
+    it('should hide videos the caller does not own', async () => {
+      videosService.findOwnedByPublicId.mockResolvedValue(null);
+
+      await expect(
+        service.signParts('user-2', 'aB3dE5fG7hJ', [1]),
+      ).rejects.toBeInstanceOf(VideoNotFoundException);
+    });
+
+    it('should refuse when the video is no longer a draft', async () => {
+      videosService.findOwnedByPublicId.mockResolvedValue(
+        buildVideo({ status: VideoStatus.PROCESSING }),
+      );
+
+      await expect(
+        service.signParts('user-1', 'aB3dE5fG7hJ', [1]),
+      ).rejects.toBeInstanceOf(VideoUploadNotInProgressException);
     });
   });
 });

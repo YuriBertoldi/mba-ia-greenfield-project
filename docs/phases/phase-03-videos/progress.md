@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 6/14 completed
+**SIs:** 7/14 completed
 
 ### SI-03.1 — Correção da baseline de qualidade (migrations spec + lint)
 - **Status:** completed
@@ -49,9 +49,11 @@
   - Shared e2e bootstrap in `test/e2e-app.ts` (`createE2eApp`, `createUserAndLogin` — real `/auth/login`).
 
 ### SI-03.7 — URLs de partes e retomada do upload
-- **Status:** pending
-- **Tests:** —
-- **Observations:** none
+- **Status:** completed
+- **Tests:** unit 9/9 (video-uploads.service.spec.ts); e2e 9/9 (test/videos.e2e-spec.ts: sign → real PUT to MinIO → list)
+- **Observations:**
+  - The DTO only checks shape (1–100 unique integers); the range `1..partCount` is checked in the service against the upload layout so it maps to `INVALID_UPLOAD_PARTS`.
+  - Presigned URLs are signed with `STORAGE_PUBLIC_ENDPOINT` (defaults to `http://minio:9000`, reachable by the tests from inside the container).
 
 ### SI-03.8 — Conclusão do upload e enfileiramento do processamento
 - **Status:** pending
