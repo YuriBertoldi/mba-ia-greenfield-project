@@ -19,12 +19,14 @@ import { SkipThrottle } from '@nestjs/throttler';
 import type { JwtPayload } from '../auth/auth.types';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { ApiErrorEnvelope } from '../common/openapi/api-error-envelope.dto';
+import { CompleteVideoUploadDto } from './dto/complete-video-upload.dto';
 import { CreateVideoUploadDto } from './dto/create-video-upload.dto';
 import { SignUploadPartsDto } from './dto/sign-upload-parts.dto';
 import {
   SignedUploadPartsResponseDto,
   UploadedPartsResponseDto,
 } from './dto/upload-parts-response.dto';
+import { VideoResponseDto } from './dto/video-response.dto';
 import { VideoUploadResponseDto } from './dto/video-upload-response.dto';
 import { VideoUploadsService } from './video-uploads.service';
 
@@ -148,5 +150,54 @@ export class VideosController {
     @Param('publicId') publicId: string,
   ): Promise<UploadedPartsResponseDto> {
     return this.videoUploadsService.listUploadedParts(user.sub, publicId);
+  }
+
+  @Post(':publicId/upload/complete')
+  @HttpCode(HttpStatus.ACCEPTED)
+  @ApiOperation({
+    summary: 'Complete a video upload',
+    description:
+      'Completes the multipart upload with the ETags of every part, checks the stored size against the declared one and enqueues the video for processing (duration, metadata and thumbnail). Processing is asynchronous: poll GET /videos/{publicId} until the status is ready or error.',
+  })
+  @ApiResponse({
+    status: 202,
+    description: 'Upload completed; the video is now processing',
+    type: VideoResponseDto,
+  })
+  @ApiResponse({
+    status: 400,
+    description: 'Validation failed or the storage rejected the parts',
+    schema: ERROR_SCHEMA,
+  })
+  @ApiResponse({
+    status: 401,
+    description: 'Missing or invalid access token',
+    schema: ERROR_SCHEMA,
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'Video not found or not owned by the caller',
+    schema: ERROR_SCHEMA,
+  })
+  @ApiResponse({
+    status: 409,
+    description: 'The upload is not in progress',
+    schema: ERROR_SCHEMA,
+  })
+  @ApiResponse({
+    status: 422,
+    description: 'Stored size differs from the declared size',
+    schema: ERROR_SCHEMA,
+  })
+  async completeUpload(
+    @CurrentUser() user: JwtPayload,
+    @Param('publicId') publicId: string,
+    @Body() dto: CompleteVideoUploadDto,
+  ): Promise<VideoResponseDto> {
+    return this.videoUploadsService.completeUpload(
+      user.sub,
+      publicId,
+      dto.parts,
+    );
   }
 }

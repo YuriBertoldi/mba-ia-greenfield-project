@@ -1,12 +1,18 @@
+import { getQueueToken } from '@nestjs/bullmq';
 import { INestApplication } from '@nestjs/common';
+import type { Queue } from 'bullmq';
 import request from 'supertest';
 import { App } from 'supertest/types';
 import { DataSource } from 'typeorm';
 import { cleanAllTables } from '../src/test/create-test-data-source';
 import { Video } from '../src/videos/entities/video.entity';
+import { VIDEO_PROCESSING_QUEUE } from '../src/videos/video-processing.constants';
 import { VideoStatus } from '../src/videos/video-status.enum';
 import { createE2eApp, createUserAndLogin, getDataSource } from './e2e-app';
 import { responseBody } from './response-body';
+
+// Own key space: the Compose worker never consumes the jobs of this suite.
+process.env.QUEUE_PREFIX = 'streamtube-e2e-videos';
 
 const GIB = 1024 ** 3;
 const MIB = 1024 ** 2;
@@ -21,17 +27,21 @@ describe('Videos (e2e)', () => {
   let dataSource: DataSource;
   let ownerToken: string;
   let otherToken: string;
+  let queue: Queue;
 
   beforeAll(async () => {
     app = await createE2eApp();
     dataSource = getDataSource(app);
-  }, 60000);
+    queue = app.get<Queue>(getQueueToken(VIDEO_PROCESSING_QUEUE));
+  });
 
   afterAll(async () => {
+    await queue.obliterate({ force: true });
     await app.close();
   });
 
   beforeEach(async () => {
+    await queue.obliterate({ force: true });
     await cleanAllTables(dataSource);
     ownerToken = await createUserAndLogin(app, 'owner@example.com');
     otherToken = await createUserAndLogin(app, 'other@example.com');
@@ -186,6 +196,94 @@ describe('Videos (e2e)', () => {
       const res = await signParts(video.publicId, [1]).expect(409);
 
       expect(responseBody(res).error).toBe('VIDEO_UPLOAD_NOT_IN_PROGRESS');
+    });
+  });
+
+  describe('POST /videos/:publicId/upload/complete', () => {
+    const bytes = Buffer.from('complete video bytes');
+
+    async function uploadAllParts(
+      content: Buffer,
+      declaredSize = content.length,
+    ): Promise<{ publicId: string; id: string; etag: string }> {
+      const res = await startUpload({
+        fileName: 'clip.mp4',
+        fileSize: declaredSize,
+        contentType: 'video/mp4',
+      }).expect(201);
+      const { video } = responseBody<StartUploadBody>(res);
+      const signed = responseBody<{ parts: { url: string }[] }>(
+        await signParts(video.publicId, [1]).expect(200),
+      );
+      const etag = await putPart(signed.parts[0].url, content);
+      return { publicId: video.publicId, id: video.id, etag };
+    }
+
+    function complete(
+      publicId: string,
+      parts: { partNumber: number; etag: string }[],
+    ): request.Test {
+      return request(app.getHttpServer())
+        .post(`/videos/${publicId}/upload/complete`)
+        .set('Authorization', `Bearer ${ownerToken}`)
+        .send({ parts });
+    }
+
+    it('should accept the upload, mark it processing and enqueue one job', async () => {
+      const { publicId, id, etag } = await uploadAllParts(bytes);
+
+      const res = await complete(publicId, [{ partNumber: 1, etag }]).expect(
+        202,
+      );
+      const job = await queue.getJob(id);
+
+      expect(responseBody(res).status).toBe('processing');
+      expect(job?.name).toBe('process-video');
+      expect(job?.data).toEqual({ videoId: id });
+    });
+
+    it('should answer 409 to a second completion without a second job', async () => {
+      const { publicId, etag } = await uploadAllParts(bytes);
+      await complete(publicId, [{ partNumber: 1, etag }]).expect(202);
+
+      const res = await complete(publicId, [{ partNumber: 1, etag }]).expect(
+        409,
+      );
+
+      expect(responseBody(res).error).toBe('VIDEO_UPLOAD_NOT_IN_PROGRESS');
+      expect(await queue.getJobCountByTypes('waiting', 'delayed')).toBe(1);
+    });
+
+    it('should reject an invalid ETag and keep the draft', async () => {
+      const { publicId, id } = await uploadAllParts(bytes);
+
+      const res = await complete(publicId, [
+        { partNumber: 1, etag: '"00000000000000000000000000000000"' },
+      ]).expect(400);
+      const stored = await dataSource
+        .getRepository(Video)
+        .findOneByOrFail({ id });
+
+      expect(responseBody(res).error).toBe('INVALID_UPLOAD_PARTS');
+      expect(stored.status).toBe(VideoStatus.DRAFT);
+    });
+
+    it('should reject a stored size different from the declared one', async () => {
+      const { publicId, id, etag } = await uploadAllParts(
+        bytes,
+        bytes.length + 10,
+      );
+
+      const res = await complete(publicId, [{ partNumber: 1, etag }]).expect(
+        422,
+      );
+      const stored = await dataSource
+        .getRepository(Video)
+        .findOneByOrFail({ id });
+
+      expect(responseBody(res).error).toBe('UPLOAD_SIZE_MISMATCH');
+      expect(stored.status).toBe(VideoStatus.ERROR);
+      expect(await queue.getJob(id)).toBeUndefined();
     });
   });
 });

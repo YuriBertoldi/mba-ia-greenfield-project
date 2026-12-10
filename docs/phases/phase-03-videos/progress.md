@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 7/14 completed
+**SIs:** 8/14 completed
 
 ### SI-03.1 — Correção da baseline de qualidade (migrations spec + lint)
 - **Status:** completed
@@ -56,9 +56,13 @@
   - Presigned URLs are signed with `STORAGE_PUBLIC_ENDPOINT` (defaults to `http://minio:9000`, reachable by the tests from inside the container).
 
 ### SI-03.8 — Conclusão do upload e enfileiramento do processamento
-- **Status:** pending
-- **Tests:** —
-- **Observations:** none
+- **Status:** completed
+- **Tests:** unit/integration 17/17 (video-uploads.service.spec.ts, video-processing.producer.integration-spec.ts on real Redis, queue.module.spec.ts, videos.module.spec.ts); e2e 13/13 videos, 65/65 total
+- **Observations:**
+  - `@nestjs/bullmq@12` ships ESM only: Node 25 loads it at runtime (`require(esm)`), and Jest transforms it via `transformIgnorePatterns` + `tsconfig.spec.json` (`allowJs`).
+  - `bullmq@6` made `ioredis` an optional peer; added `ioredis@^5` explicitly.
+  - `test/jest-e2e.json` gained `testTimeout: 60000`: booting `AppModule` on a cold ts-jest cache now exceeds the 5s default.
+  - Test suites use their own `QUEUE_PREFIX` (`streamtube-e2e-videos`, `streamtube-test-producer`) and obliterate their queue; the Compose worker never sees those jobs.
 
 ### SI-03.9 — `MediaService`: inspeção com ffprobe e captura de thumbnail
 - **Status:** pending

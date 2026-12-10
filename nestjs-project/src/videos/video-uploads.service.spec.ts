@@ -7,9 +7,11 @@ import { StorageService } from '../storage/storage.service';
 import type { MockOf } from '../test/mock-of';
 import type { Video } from './entities/video.entity';
 import { VideoStatus } from './video-status.enum';
+import { VideoProcessingProducer } from './video-processing.producer';
 import { VideoUploadsService } from './video-uploads.service';
 import { InvalidUploadPartsException } from '../storage/storage.exceptions';
 import {
+  UploadSizeMismatchException,
   UploadTooLargeException,
   VideoNotFoundException,
   VideoUploadNotInProgressException,
@@ -64,6 +66,7 @@ describe('VideoUploadsService', () => {
       | 'deleteObject'
     >
   > & { presignedUrlExpirationSeconds: number };
+  let producer: MockOf<Pick<VideoProcessingProducer, 'enqueue'>>;
 
   beforeEach(async () => {
     videosService = {
@@ -84,9 +87,11 @@ describe('VideoUploadsService', () => {
       deleteObject: jest.fn(),
       presignedUrlExpirationSeconds: 3600,
     };
+    producer = { enqueue: jest.fn() };
     const moduleRef = await Test.createTestingModule({
       providers: [
         VideoUploadsService,
+        { provide: VideoProcessingProducer, useValue: producer },
         { provide: VideosService, useValue: videosService },
         { provide: ChannelsService, useValue: channelsService },
         { provide: StorageService, useValue: storageService },
@@ -210,6 +215,78 @@ describe('VideoUploadsService', () => {
 
       await expect(
         service.signParts('user-1', 'aB3dE5fG7hJ', [1]),
+      ).rejects.toBeInstanceOf(VideoUploadNotInProgressException);
+    });
+  });
+
+  describe('completeUpload', () => {
+    const parts = [{ partNumber: 1, etag: '"etag-1"' }];
+
+    function ownDraft(): Video {
+      const video = buildVideo({ upload_id: 'upload-1', size_bytes: 16 });
+      videosService.findOwnedByPublicId.mockResolvedValue(video);
+      return video;
+    }
+
+    it('should move the video to processing and enqueue it', async () => {
+      ownDraft();
+      storageService.headObject.mockResolvedValue({
+        size: 16,
+        contentType: 'video/mp4',
+      });
+
+      const result = await service.completeUpload(
+        'user-1',
+        'aB3dE5fG7hJ',
+        parts,
+      );
+
+      expect(result.status).toBe(VideoStatus.PROCESSING);
+      expect(storageService.completeMultipartUpload).toHaveBeenCalledWith(
+        'videos/aB3dE5fG7hJ/original',
+        'upload-1',
+        parts,
+      );
+      expect(producer.enqueue).toHaveBeenCalledWith('video-1');
+    });
+
+    it('should delete the object and mark error when the size differs', async () => {
+      const video = ownDraft();
+      storageService.headObject.mockResolvedValue({
+        size: 15,
+        contentType: 'video/mp4',
+      });
+
+      await expect(
+        service.completeUpload('user-1', 'aB3dE5fG7hJ', parts),
+      ).rejects.toBeInstanceOf(UploadSizeMismatchException);
+      expect(storageService.deleteObject).toHaveBeenCalledWith(
+        'videos/aB3dE5fG7hJ/original',
+      );
+      expect(video.status).toBe(VideoStatus.ERROR);
+      expect(producer.enqueue).not.toHaveBeenCalled();
+    });
+
+    it('should keep the draft when the storage rejects the parts', async () => {
+      const video = ownDraft();
+      storageService.completeMultipartUpload.mockRejectedValue(
+        new InvalidUploadPartsException(),
+      );
+
+      await expect(
+        service.completeUpload('user-1', 'aB3dE5fG7hJ', parts),
+      ).rejects.toBeInstanceOf(InvalidUploadPartsException);
+      expect(video.status).toBe(VideoStatus.DRAFT);
+      expect(videosService.save).not.toHaveBeenCalled();
+    });
+
+    it('should refuse a video that is already processing', async () => {
+      videosService.findOwnedByPublicId.mockResolvedValue(
+        buildVideo({ status: VideoStatus.PROCESSING }),
+      );
+
+      await expect(
+        service.completeUpload('user-1', 'aB3dE5fG7hJ', parts),
       ).rejects.toBeInstanceOf(VideoUploadNotInProgressException);
     });
   });

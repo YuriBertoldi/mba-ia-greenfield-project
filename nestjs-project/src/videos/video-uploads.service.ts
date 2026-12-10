@@ -5,8 +5,12 @@ import { ChannelsService } from '../channels/channels.service';
 import videoConfig from '../config/video.config';
 import { InvalidUploadPartsException } from '../storage/storage.exceptions';
 import { StorageService } from '../storage/storage.service';
+import type { CompletedPartDto } from './dto/complete-video-upload.dto';
 import type { CreateVideoUploadDto } from './dto/create-video-upload.dto';
-import { toVideoResponse } from './dto/video-response.dto';
+import {
+  toVideoResponse,
+  type VideoResponseDto,
+} from './dto/video-response.dto';
 import type {
   SignedUploadPartsResponseDto,
   UploadedPartsResponseDto,
@@ -14,9 +18,11 @@ import type {
 import type { VideoUploadResponseDto } from './dto/video-upload-response.dto';
 import type { Video } from './entities/video.entity';
 import { computeUploadLayout } from './upload-layout.util';
+import { VideoProcessingProducer } from './video-processing.producer';
 import { VideoStatus } from './video-status.enum';
 import { MAX_PARTS_PER_REQUEST } from './videos.constants';
 import {
+  UploadSizeMismatchException,
   UploadTooLargeException,
   VideoNotFoundException,
   VideoUploadNotInProgressException,
@@ -33,6 +39,7 @@ export class VideoUploadsService {
     private readonly videosService: VideosService,
     private readonly channelsService: ChannelsService,
     private readonly storageService: StorageService,
+    private readonly processingProducer: VideoProcessingProducer,
     @Inject(videoConfig.KEY)
     private readonly config: ConfigType<typeof videoConfig>,
   ) {}
@@ -128,6 +135,50 @@ export class VideoUploadsService {
       uploadId,
     );
     return { parts };
+  }
+
+  /**
+   * Completes the multipart upload, checks the stored size against the
+   * declared one (phase-03-videos/TD-10) and hands the video to the worker.
+   */
+  async completeUpload(
+    userId: string,
+    publicId: string,
+    parts: CompletedPartDto[],
+  ): Promise<VideoResponseDto> {
+    const { video, uploadId } = await this.findUploadInProgress(
+      userId,
+      publicId,
+    );
+    await this.storageService.completeMultipartUpload(
+      video.storage_key,
+      uploadId,
+      parts,
+    );
+    const { size } = await this.storageService.headObject(video.storage_key);
+    video.upload_id = null;
+
+    if (size !== video.size_bytes) {
+      await this.storageService.deleteObject(video.storage_key);
+      const error = new UploadSizeMismatchException(video.size_bytes, size);
+      video.status = VideoStatus.ERROR;
+      video.processing_error = error.message;
+      await this.videosService.save(video);
+      throw error;
+    }
+
+    video.status = VideoStatus.PROCESSING;
+    const saved = await this.videosService.save(video);
+    try {
+      await this.processingProducer.enqueue(saved.id);
+    } catch (error) {
+      await this.videosService.update(saved.id, {
+        status: VideoStatus.ERROR,
+        processing_error: 'Could not enqueue the video for processing',
+      });
+      throw error;
+    }
+    return toVideoResponse(saved);
   }
 
   private async findUploadInProgress(
