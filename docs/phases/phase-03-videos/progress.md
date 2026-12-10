@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 12/14 completed
+**SIs:** 13/14 completed
 
 ### SI-03.1 — Correção da baseline de qualidade (migrations spec + lint)
 - **Status:** completed
@@ -94,9 +94,11 @@
   - A client abort during `pipeline` destroys the storage stream instead of failing the request.
 
 ### SI-03.13 — Download do vídeo
-- **Status:** pending
-- **Tests:** —
-- **Observations:** none
+- **Status:** completed
+- **Tests:** unit 3/3 (content-disposition.util.spec.ts); e2e 2/2 new in test/videos.e2e-spec.ts (200 attachment + identical bytes, 206 resume) and 1/1 test/videos-flow.e2e-spec.ts (upload → real worker → ready → thumbnail → 206 → download); 24/24 across both suites
+- **Observations:**
+  - The flow e2e boots the real `WorkerModule` in-process (`QUEUE_PREFIX=streamtube-e2e-flow`), so the job goes through Redis and the BullMQ worker, not a direct processor call.
+  - Manual check of SI-03.10's last criterion: a throwaway copy of the flow on the default prefix, with no in-process worker, was processed by the Compose `video-worker` (log: `Video 1wesSMHbVK0 is ready`); the copy was deleted.
 
 ### SI-03.14 — Contrato OpenAPI e documentação
 - **Status:** pending

@@ -27,6 +27,7 @@ import type { JwtPayload } from '../auth/auth.types';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { Public } from '../auth/decorators/public.decorator';
 import { ApiErrorEnvelope } from '../common/openapi/api-error-envelope.dto';
+import { attachmentDisposition } from './content-disposition.util';
 import { CompleteVideoUploadDto } from './dto/complete-video-upload.dto';
 import { CreateVideoUploadDto } from './dto/create-video-upload.dto';
 import { SignUploadPartsDto } from './dto/sign-upload-parts.dto';
@@ -291,6 +292,51 @@ export class VideosController {
   ): Promise<void> {
     const content = await this.videoDeliveryService.openVideo(publicId, range);
     await this.send(res, content);
+  }
+
+  @Public()
+  @Get(':publicId/download')
+  @UseFilters(RangeNotSatisfiableFilter)
+  @ApiOperation({
+    summary: 'Download a video',
+    description:
+      'Downloads the original file of a ready video with its original name (Content-Disposition: attachment). Supports a single HTTP Range so downloads can resume. No authentication is required.',
+  })
+  @ApiHeader({
+    name: 'Range',
+    required: false,
+    description: 'Single byte range to resume a download, e.g. bytes=1048576-',
+  })
+  @ApiProduces('video/*')
+  @ApiResponse({
+    status: 200,
+    description: 'Whole file as an attachment',
+    schema: BINARY_SCHEMA,
+  })
+  @ApiResponse({
+    status: 206,
+    description: 'Requested byte range',
+    schema: BINARY_SCHEMA,
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'Video not found or not ready',
+    schema: ERROR_SCHEMA,
+  })
+  @ApiResponse({
+    status: 416,
+    description: 'Range start beyond the video size',
+    schema: ERROR_SCHEMA,
+  })
+  async download(
+    @Param('publicId') publicId: string,
+    @Headers('range') range: string | undefined,
+    @Res() res: Response,
+  ): Promise<void> {
+    const content = await this.videoDeliveryService.openVideo(publicId, range);
+    await this.send(res, content, {
+      'Content-Disposition': attachmentDisposition(content.fileName),
+    });
   }
 
   @Public()

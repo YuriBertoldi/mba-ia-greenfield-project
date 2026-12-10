@@ -468,4 +468,33 @@ describe('Videos (e2e)', () => {
       ]);
     });
   });
+
+  describe('GET /videos/:publicId/download', () => {
+    const content = randomBytes(3000);
+
+    it('should download the whole original file as an attachment', async () => {
+      const publicId = await createReadyVideo(content, 'Minhas Férias.mp4');
+
+      const res = await getBinary(`/videos/${publicId}/download`).expect(200);
+
+      expect(res.headers['content-disposition']).toBe(
+        `attachment; filename="Minhas F_rias.mp4"; filename*=UTF-8''Minhas%20F%C3%A9rias.mp4`,
+      );
+      expect(Buffer.compare(res.body as Buffer, content)).toBe(0);
+    });
+
+    it('should resume a download with a Range', async () => {
+      const publicId = await createReadyVideo(content);
+
+      const res = await getBinary(
+        `/videos/${publicId}/download`,
+        'bytes=1000-',
+      ).expect(206);
+
+      expect(res.headers['content-range']).toBe(`bytes 1000-2999/3000`);
+      expect(Buffer.compare(res.body as Buffer, content.subarray(1000))).toBe(
+        0,
+      );
+    });
+  });
 });
