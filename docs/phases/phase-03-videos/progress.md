@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 2/14 completed
+**SIs:** 3/14 completed
 
 ### SI-03.1 — Correção da baseline de qualidade (migrations spec + lint)
 - **Status:** completed
@@ -19,9 +19,12 @@
   - Worker builds with `tsconfig.worker.json` into `dist-worker/` so it does not collide with the API's watch build in `dist/`.
 
 ### SI-03.3 — Entidade `Video` e migration `CreateVideos`
-- **Status:** pending
-- **Tests:** —
-- **Observations:** none
+- **Status:** completed
+- **Tests:** 7/7 passing (video.entity.integration-spec.ts, migrations.integration-spec.ts — run twice in a row); full suite green
+- **Observations:**
+  - Migration generated with `migration:generate` (not hand-written); revert covers the table and the `videos_status_enum` type.
+  - `Channel` now declares `@OneToMany(() => Video)`; every test DataSource entity array gained `Video`, and `VideosModule` registers the entity via `forFeature` so `autoLoadEntities` resolves `Channel#videos` at runtime.
+  - `size_bytes` is `bigint` with a transformer to `number` (10GiB < 2^53).
 
 ### SI-03.4 — `StorageModule` (cliente S3 para MinIO)
 - **Status:** pending

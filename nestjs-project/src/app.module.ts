@@ -7,6 +7,7 @@ import { AuthModule } from './auth/auth.module';
 import { configModuleOptions } from './config/config-module.options';
 import databaseConfig from './config/database.config';
 import { typeOrmOptionsFactory } from './database/typeorm-options.factory';
+import { VideosModule } from './videos/videos.module';
 
 @Module({
   imports: [
@@ -17,6 +18,7 @@ import { typeOrmOptionsFactory } from './database/typeorm-options.factory';
       useFactory: typeOrmOptionsFactory,
     }),
     AuthModule,
+    VideosModule,
   ],
   controllers: [AppController],
   providers: [AppService],
