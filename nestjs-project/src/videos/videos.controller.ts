@@ -51,7 +51,6 @@ const BINARY_SCHEMA = { type: 'string', format: 'binary' };
 /** The global throttler is scoped to auth (phase-02-auth/TD-08). */
 @SkipThrottle()
 @ApiTags('videos')
-@ApiBearerAuth('access-token')
 @ApiExtraModels(ApiErrorEnvelope)
 @Controller('videos')
 export class VideosController {
@@ -62,6 +61,7 @@ export class VideosController {
   ) {}
 
   @Post()
+  @ApiBearerAuth('access-token')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({
     summary: 'Start a video upload',
@@ -96,6 +96,7 @@ export class VideosController {
   }
 
   @Post(':publicId/upload/parts')
+  @ApiBearerAuth('access-token')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Sign upload part URLs',
@@ -140,6 +141,7 @@ export class VideosController {
   }
 
   @Get(':publicId/upload/parts')
+  @ApiBearerAuth('access-token')
   @ApiOperation({
     summary: 'List uploaded parts',
     description:
@@ -173,6 +175,7 @@ export class VideosController {
   }
 
   @Post(':publicId/upload/complete')
+  @ApiBearerAuth('access-token')
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiOperation({
     summary: 'Complete a video upload',
@@ -222,6 +225,7 @@ export class VideosController {
   }
 
   @Get(':publicId')
+  @ApiBearerAuth('access-token')
   @ApiOperation({
     summary: 'Get a video of the caller',
     description:

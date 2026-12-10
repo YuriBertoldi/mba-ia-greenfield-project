@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
-**Status:** in_progress
-**SIs:** 13/14 completed
+**Status:** completed
+**SIs:** 14/14 completed
 
 ### SI-03.1 — Correção da baseline de qualidade (migrations spec + lint)
 - **Status:** completed
@@ -101,6 +101,9 @@
   - Manual check of SI-03.10's last criterion: a throwaway copy of the flow on the default prefix, with no in-process worker, was processed by the Compose `video-worker` (log: `Video 1wesSMHbVK0 is ready`); the copy was deleted.
 
 ### SI-03.14 — Contrato OpenAPI e documentação
-- **Status:** pending
-- **Tests:** —
-- **Observations:** none
+- **Status:** completed
+- **Tests:** 11/11 passing (openapi-export.integration-spec.ts: /videos paths present; stream/download/thumbnail public, the rest bearer-protected); every service and command cited in both CLAUDE.md exists in compose.yaml/package.json and was run (MinIO health 200, redis PONG, worker log line)
+- **Observations:**
+  - The new spec caught a contract bug: a class-level `@ApiBearerAuth` documented the public routes as protected; moved to the protected methods (as `AuthController` does).
+  - `openapi:export` runs under ts-node without the Swagger CLI plugin, so request DTOs export empty (pre-existing: `RegisterDto` already did). The new video request DTOs use explicit `@ApiProperty`; fixing the export pipeline for the auth DTOs is out of scope (separate task).
+  - Added `build:worker` (`dist-worker/`) so `start:worker:prod` has a build to run.

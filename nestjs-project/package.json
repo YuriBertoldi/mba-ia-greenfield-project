@@ -12,6 +12,7 @@
     "start:dev": "nest start --watch",
     "start:debug": "nest start --debug --watch",
     "start:prod": "node dist/main",
+    "build:worker": "nest build --path tsconfig.worker.json",
     "start:worker": "nest start --watch --path tsconfig.worker.json --entryFile worker",
     "start:worker:prod": "node dist-worker/worker",
     "lint": "eslint \"{src,apps,libs,test}/**/*.ts\" --fix",
