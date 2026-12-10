@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 1/14 completed
+**SIs:** 2/14 completed
 
 ### SI-03.1 — Correção da baseline de qualidade (migrations spec + lint)
 - **Status:** completed
@@ -11,9 +11,12 @@
   - Lint fixed without touching `eslint.config.mjs`: `MockOf<T>` (`src/test/mock-of.ts`) replaces `jest.Mocked<T>` in unit specs (avoids `unbound-method`); `responseBody<T>()` (`test/response-body.ts`) types supertest bodies; Mailpit helpers got typed responses; `as any` fixtures cast to their entity types.
 
 ### SI-03.2 — Infraestrutura: MinIO, Redis, worker e configuração
-- **Status:** pending
-- **Tests:** —
-- **Observations:** none
+- **Status:** completed
+- **Tests:** 13/13 passing (env.validation.integration-spec.ts); e2e 52/52
+- **Observations:**
+  - Official `minio/minio` image is no longer published; Compose uses `cgr.dev/chainguard/minio` (distroless, no shell) — the bucket is created idempotently by `StorageService.onModuleInit` instead of an init container.
+  - `@nestjs/bullmq@12` is required for `bullmq@6` (v11 peer-depends on bullmq 5).
+  - Worker builds with `tsconfig.worker.json` into `dist-worker/` so it does not collide with the API's watch build in `dist/`.
 
 ### SI-03.3 — Entidade `Video` e migration `CreateVideos`
 - **Status:** pending
