@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { QueryFailedError, Repository } from 'typeorm';
-import { Video } from './entities/video.entity';
+import { Video, type VideoMetadata } from './entities/video.entity';
 import { generatePublicId } from './public-id.util';
 import {
   PUBLIC_ID_MAX_ATTEMPTS,
@@ -34,6 +34,14 @@ export function deriveTitleFromFileName(fileName: string): string {
   const dot = trimmed.lastIndexOf('.');
   const base = dot > 0 ? trimmed.slice(0, dot) : trimmed;
   return (base.trim() || trimmed).slice(0, VIDEO_TITLE_MAX_LENGTH);
+}
+
+export interface ProcessedVideoData {
+  durationSeconds: number;
+  width: number;
+  height: number;
+  metadata: VideoMetadata;
+  thumbnailKey: string;
 }
 
 export interface CreateDraftInput {
@@ -102,5 +110,30 @@ export class VideosService {
 
   async update(id: string, changes: Partial<Video>): Promise<void> {
     await this.videoRepository.update({ id }, changes);
+  }
+
+  /** Final success state of the processing (phase-03-videos/TD-09). */
+  async markReady(id: string, data: ProcessedVideoData): Promise<void> {
+    await this.videoRepository.update(
+      { id },
+      {
+        status: VideoStatus.READY,
+        duration_seconds: data.durationSeconds,
+        width: data.width,
+        height: data.height,
+        metadata: data.metadata,
+        thumbnail_key: data.thumbnailKey,
+        processing_error: null,
+        processed_at: new Date(),
+      },
+    );
+  }
+
+  /** Final failure state: the reason is kept for the owner to see. */
+  async markError(id: string, reason: string): Promise<void> {
+    await this.videoRepository.update(
+      { id },
+      { status: VideoStatus.ERROR, processing_error: reason },
+    );
   }
 }

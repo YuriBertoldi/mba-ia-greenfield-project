@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 9/14 completed
+**SIs:** 10/14 completed
 
 ### SI-03.1 — Correção da baseline de qualidade (migrations spec + lint)
 - **Status:** completed
@@ -72,9 +72,12 @@
   - Unreachable input / timeout / crash map to `MediaProcessingException` (retryable).
 
 ### SI-03.10 — Worker de processamento (container separado)
-- **Status:** pending
-- **Tests:** —
-- **Observations:** none
+- **Status:** completed
+- **Tests:** unit 6/6 (video-processing.processor.spec.ts); integration 2/2 (video-processing.processor.integration-spec.ts: real Postgres + MinIO + ffmpeg over a presigned URL); worker.module.spec.ts 1/1; `docker compose logs video-worker` shows "Video worker is consuming the video-processing queue"
+- **Observations:**
+  - Last attempt detected with `job.attemptsStarted >= job.opts.attempts` (BullMQ docs, context7 `/taskforcesh/bullmq`, 'stop retrying jobs' pattern): `attemptsStarted` counts the current attempt, `attemptsMade` (named in library-refs) does not.
+  - Bug found by `worker.module.spec.ts`: with `autoLoadEntities` the worker only registered Video/Channel and failed on `Channel#user`; `WorkerModule` imports `UsersModule` so the relation graph is complete.
+  - A missing video fails with `UnrecoverableError`; a `ready` video is skipped (at-least-once delivery).
 
 ### SI-03.11 — `GET /videos/:publicId`: acompanhamento pelo dono
 - **Status:** pending
