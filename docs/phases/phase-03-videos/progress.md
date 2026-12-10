@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 10/14 completed
+**SIs:** 11/14 completed
 
 ### SI-03.1 — Correção da baseline de qualidade (migrations spec + lint)
 - **Status:** completed
@@ -80,9 +80,10 @@
   - A missing video fails with `UnrecoverableError`; a `ready` video is skipped (at-least-once delivery).
 
 ### SI-03.11 — `GET /videos/:publicId`: acompanhamento pelo dono
-- **Status:** pending
-- **Tests:** —
-- **Observations:** none
+- **Status:** completed
+- **Tests:** e2e 3/3 new (test/videos.e2e-spec.ts: 200 shape for the owner, 404 for another user, 401 anonymous); 16/16 in the suite
+- **Observations:**
+  - `thumbnailUrl` stays `null` until the video is `ready`; stream/download URLs are always present (they answer 404 until ready).
 
 ### SI-03.12 — Streaming com HTTP Range e entrega da thumbnail
 - **Status:** pending

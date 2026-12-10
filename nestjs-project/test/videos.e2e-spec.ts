@@ -286,4 +286,58 @@ describe('Videos (e2e)', () => {
       expect(await queue.getJob(id)).toBeUndefined();
     });
   });
+
+  describe('GET /videos/:publicId', () => {
+    async function createDraft(): Promise<StartUploadBody['video']> {
+      const res = await startUpload({
+        fileName: 'Minhas Férias.final.mp4',
+        fileSize: 2048,
+        contentType: 'video/mp4',
+      }).expect(201);
+      return responseBody<StartUploadBody>(res).video;
+    }
+
+    function getVideo(publicId: string, token: string | null): request.Test {
+      const req = request(app.getHttpServer()).get(`/videos/${publicId}`);
+      return token ? req.set('Authorization', `Bearer ${token}`) : req;
+    }
+
+    it('should return the video and its status to the owner', async () => {
+      const draft = await createDraft();
+
+      const body = responseBody(
+        await getVideo(draft.publicId, ownerToken).expect(200),
+      );
+
+      expect(body).toEqual(
+        expect.objectContaining({
+          publicId: draft.publicId,
+          title: 'Minhas Férias.final',
+          status: 'draft',
+          sizeBytes: 2048,
+          durationSeconds: null,
+          width: null,
+          height: null,
+          processingError: null,
+          streamUrl: `/videos/${draft.publicId}/stream`,
+          downloadUrl: `/videos/${draft.publicId}/download`,
+          thumbnailUrl: null,
+        }),
+      );
+    });
+
+    it('should answer 404 to another authenticated user', async () => {
+      const draft = await createDraft();
+
+      const res = await getVideo(draft.publicId, otherToken).expect(404);
+
+      expect(responseBody(res).error).toBe('VIDEO_NOT_FOUND');
+    });
+
+    it('should require authentication', async () => {
+      const draft = await createDraft();
+
+      await getVideo(draft.publicId, null).expect(401);
+    });
+  });
 });

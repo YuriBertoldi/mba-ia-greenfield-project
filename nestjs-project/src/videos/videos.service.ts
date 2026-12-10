@@ -9,6 +9,7 @@ import {
   VIDEO_TITLE_MAX_LENGTH,
 } from './videos.constants';
 import { VideoStatus } from './video-status.enum';
+import { VideoNotFoundException } from './videos.exceptions';
 
 const PG_UNIQUE_VIOLATION = '23505';
 const PUBLIC_ID_COLUMN = 'public_id';
@@ -102,6 +103,13 @@ export class VideosService {
       .where('video.public_id = :publicId', { publicId })
       .andWhere('channel.user_id = :userId', { userId })
       .getOne();
+  }
+
+  /** Owner-only lookup; any other caller gets `VIDEO_NOT_FOUND`. */
+  async getOwnedByPublicId(publicId: string, userId: string): Promise<Video> {
+    const video = await this.findOwnedByPublicId(publicId, userId);
+    if (!video) throw new VideoNotFoundException();
+    return video;
   }
 
   async save(video: Video): Promise<Video> {

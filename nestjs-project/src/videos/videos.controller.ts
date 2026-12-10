@@ -26,9 +26,10 @@ import {
   SignedUploadPartsResponseDto,
   UploadedPartsResponseDto,
 } from './dto/upload-parts-response.dto';
-import { VideoResponseDto } from './dto/video-response.dto';
+import { toVideoResponse, VideoResponseDto } from './dto/video-response.dto';
 import { VideoUploadResponseDto } from './dto/video-upload-response.dto';
 import { VideoUploadsService } from './video-uploads.service';
+import { VideosService } from './videos.service';
 
 const ERROR_SCHEMA = { $ref: getSchemaPath(ApiErrorEnvelope) };
 
@@ -39,7 +40,10 @@ const ERROR_SCHEMA = { $ref: getSchemaPath(ApiErrorEnvelope) };
 @ApiExtraModels(ApiErrorEnvelope)
 @Controller('videos')
 export class VideosController {
-  constructor(private readonly videoUploadsService: VideoUploadsService) {}
+  constructor(
+    private readonly videoUploadsService: VideoUploadsService,
+    private readonly videosService: VideosService,
+  ) {}
 
   @Post()
   @HttpCode(HttpStatus.CREATED)
@@ -198,6 +202,36 @@ export class VideosController {
       user.sub,
       publicId,
       dto.parts,
+    );
+  }
+
+  @Get(':publicId')
+  @ApiOperation({
+    summary: 'Get a video of the caller',
+    description:
+      'Returns the video with its processing status and extracted metadata, for the owner to follow the upload and processing (poll until ready or error).',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'The video',
+    type: VideoResponseDto,
+  })
+  @ApiResponse({
+    status: 401,
+    description: 'Missing or invalid access token',
+    schema: ERROR_SCHEMA,
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'Video not found or not owned by the caller',
+    schema: ERROR_SCHEMA,
+  })
+  async findOne(
+    @CurrentUser() user: JwtPayload,
+    @Param('publicId') publicId: string,
+  ): Promise<VideoResponseDto> {
+    return toVideoResponse(
+      await this.videosService.getOwnedByPublicId(publicId, user.sub),
     );
   }
 }
