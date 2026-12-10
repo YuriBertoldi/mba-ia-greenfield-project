@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 5/14 completed
+**SIs:** 6/14 completed
 
 ### SI-03.1 — Correção da baseline de qualidade (migrations spec + lint)
 - **Status:** completed
@@ -41,9 +41,12 @@
   - Collision retry is proven against the real unique index (integration test forces a repeated id).
 
 ### SI-03.6 — `POST /videos`: pré-cadastro e início do upload
-- **Status:** pending
-- **Tests:** —
-- **Observations:** none
+- **Status:** completed
+- **Tests:** unit/integration 49/49 in videos+channels (video-uploads.service.spec.ts, upload-layout.util.spec.ts, videos.module.spec.ts, channels.service.integration-spec.ts); e2e 5/5 (test/videos.e2e-spec.ts)
+- **Observations:**
+  - `computeUploadLayout` grows the part size only if the configured size would exceed the S3 limit of 10,000 parts (never for the 10GiB default).
+  - A storage failure while opening the multipart marks the fresh draft as `error` before rethrowing.
+  - Shared e2e bootstrap in `test/e2e-app.ts` (`createE2eApp`, `createUserAndLogin` — real `/auth/login`).
 
 ### SI-03.7 — URLs de partes e retomada do upload
 - **Status:** pending

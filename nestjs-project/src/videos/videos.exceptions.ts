@@ -32,3 +32,14 @@ export class RangeNotSatisfiableException extends DomainException {
     super('RANGE_NOT_SATISFIABLE', 416, 'Requested range not satisfiable');
   }
 }
+
+/** Declared size above the configured limit (reported as a validation error). */
+export class UploadTooLargeException extends DomainException {
+  constructor(maxBytes: number) {
+    super(
+      'VALIDATION_ERROR',
+      400,
+      `fileSize must not be greater than ${maxBytes}`,
+    );
+  }
+}
