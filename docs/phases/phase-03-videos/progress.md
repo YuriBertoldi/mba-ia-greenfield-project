@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 11/14 completed
+**SIs:** 12/14 completed
 
 ### SI-03.1 — Correção da baseline de qualidade (migrations spec + lint)
 - **Status:** completed
@@ -86,9 +86,12 @@
   - `thumbnailUrl` stays `null` until the video is `ready`; stream/download URLs are always present (they answer 404 until ready).
 
 ### SI-03.12 — Streaming com HTTP Range e entrega da thumbnail
-- **Status:** pending
-- **Tests:** —
-- **Observations:** none
+- **Status:** completed
+- **Tests:** unit 14/14 (range.util.spec.ts); e2e 5/5 new (test/videos.e2e-spec.ts: 206 + exact bytes without a token, 200 + Accept-Ranges, 416 + Content-Range */size, 404 while processing, thumbnail image/jpeg); 21/21 in the suite
+- **Observations:**
+  - 416 keeps the error envelope and adds `Content-Range: bytes */<size>` through a route-scoped `RangeNotSatisfiableFilter` (the global `DomainExceptionFilter` is untouched).
+  - Malformed and multi-range headers are ignored and served as 200 (full body), per the plan.
+  - A client abort during `pipeline` destroys the storage stream instead of failing the request.
 
 ### SI-03.13 — Download do vídeo
 - **Status:** pending

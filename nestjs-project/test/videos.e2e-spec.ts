@@ -4,10 +4,12 @@ import type { Queue } from 'bullmq';
 import request from 'supertest';
 import { App } from 'supertest/types';
 import { DataSource } from 'typeorm';
+import { StorageService } from '../src/storage/storage.service';
 import { cleanAllTables } from '../src/test/create-test-data-source';
 import { Video } from '../src/videos/entities/video.entity';
 import { VIDEO_PROCESSING_QUEUE } from '../src/videos/video-processing.constants';
 import { VideoStatus } from '../src/videos/video-status.enum';
+import { randomBytes } from 'node:crypto';
 import { createE2eApp, createUserAndLogin, getDataSource } from './e2e-app';
 import { responseBody } from './response-body';
 
@@ -338,6 +340,132 @@ describe('Videos (e2e)', () => {
       const draft = await createDraft();
 
       await getVideo(draft.publicId, null).expect(401);
+    });
+  });
+
+  /** Uploads `content` through the API and marks it ready (processing is covered by videos-flow). */
+  async function createReadyVideo(
+    content: Buffer,
+    fileName = 'clip.mp4',
+  ): Promise<string> {
+    const started = responseBody<StartUploadBody>(
+      await startUpload({
+        fileName,
+        fileSize: content.length,
+        contentType: 'video/mp4',
+      }).expect(201),
+    );
+    const { publicId, id } = started.video;
+    const signed = responseBody<{ parts: { url: string }[] }>(
+      await signParts(publicId, [1]).expect(200),
+    );
+    const etag = await putPart(signed.parts[0].url, content);
+    await request(app.getHttpServer())
+      .post(`/videos/${publicId}/upload/complete`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ parts: [{ partNumber: 1, etag }] })
+      .expect(202);
+
+    const thumbnailKey = `videos/${publicId}/thumbnail.jpg`;
+    await app
+      .get(StorageService)
+      .putObject(
+        thumbnailKey,
+        Buffer.from([0xff, 0xd8, 0xff, 0xe0]),
+        'image/jpeg',
+      );
+    await dataSource
+      .getRepository(Video)
+      .update(
+        { id },
+        { status: VideoStatus.READY, thumbnail_key: thumbnailKey },
+      );
+    return publicId;
+  }
+
+  function binaryParser(
+    res: request.Response,
+    callback: (error: Error | null, body: Buffer) => void,
+  ): void {
+    const chunks: Buffer[] = [];
+    res.on('data', (chunk: Buffer) => chunks.push(chunk));
+    res.on('end', () => callback(null, Buffer.concat(chunks)));
+  }
+
+  function getBinary(path: string, range?: string): request.Test {
+    const req = request(app.getHttpServer())
+      .get(path)
+      .buffer(true)
+      .parse(binaryParser);
+    return range ? req.set('Range', range) : req;
+  }
+
+  describe('GET /videos/:publicId/stream', () => {
+    const content = randomBytes(4096);
+
+    it('should answer a Range with 206 and exactly those bytes, without a token', async () => {
+      const publicId = await createReadyVideo(content);
+
+      const res = await getBinary(
+        `/videos/${publicId}/stream`,
+        'bytes=0-1023',
+      ).expect(206);
+
+      expect(res.headers['content-range']).toBe(
+        `bytes 0-1023/${content.length}`,
+      );
+      expect(res.headers['content-length']).toBe('1024');
+      expect(res.headers['content-type']).toBe('video/mp4');
+      expect(
+        Buffer.compare(res.body as Buffer, content.subarray(0, 1024)),
+      ).toBe(0);
+    });
+
+    it('should serve the whole video with 200 when there is no Range', async () => {
+      const publicId = await createReadyVideo(content);
+
+      const res = await getBinary(`/videos/${publicId}/stream`).expect(200);
+
+      expect(res.headers['accept-ranges']).toBe('bytes');
+      expect(Buffer.compare(res.body as Buffer, content)).toBe(0);
+    });
+
+    it('should answer 416 to a range starting at the end of the file', async () => {
+      const publicId = await createReadyVideo(content);
+
+      const res = await request(app.getHttpServer())
+        .get(`/videos/${publicId}/stream`)
+        .set('Range', `bytes=${content.length}-`)
+        .expect(416);
+
+      expect(res.headers['content-range']).toBe(`bytes */${content.length}`);
+      expect(responseBody(res).error).toBe('RANGE_NOT_SATISFIABLE');
+    });
+
+    it('should answer 404 while the video is processing', async () => {
+      const publicId = await createReadyVideo(content);
+      await dataSource
+        .getRepository(Video)
+        .update({ public_id: publicId }, { status: VideoStatus.PROCESSING });
+
+      const res = await request(app.getHttpServer())
+        .get(`/videos/${publicId}/stream`)
+        .expect(404);
+
+      expect(responseBody(res).error).toBe('VIDEO_NOT_FOUND');
+    });
+  });
+
+  describe('GET /videos/:publicId/thumbnail', () => {
+    it('should serve the JPEG thumbnail of a ready video', async () => {
+      const publicId = await createReadyVideo(randomBytes(64));
+
+      const res = await getBinary(`/videos/${publicId}/thumbnail`).expect(200);
+
+      expect(res.headers['content-type']).toBe('image/jpeg');
+      expect([...(res.body as Buffer).subarray(0, 3)]).toEqual([
+        0xff, 0xd8, 0xff,
+      ]);
     });
   });
 });
