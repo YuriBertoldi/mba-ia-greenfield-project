@@ -31,12 +31,12 @@ describe('Database migrations (integration)', () => {
 
     await dataSource.initialize();
 
-    await Promise.all([
-      ...MANAGED_TABLES.map((table) =>
-        dataSource.query(`DROP TABLE IF EXISTS "${table}" CASCADE`),
-      ),
-      dataSource.query(`DROP TABLE IF EXISTS "migrations" CASCADE`),
-    ]);
+    // Recreate the schema sequentially: dropping tables alone leaves enum types
+    // behind (e.g. verification_tokens_type_enum), and parallel DROPs can deadlock.
+    await dataSource.query('DROP SCHEMA public CASCADE');
+    await dataSource.query('CREATE SCHEMA public');
+    // TypeORM installs uuid-ossp on connect; the schema drop removed it.
+    await dataSource.query('CREATE EXTENSION IF NOT EXISTS "uuid-ossp"');
   });
 
   afterAll(async () => {
