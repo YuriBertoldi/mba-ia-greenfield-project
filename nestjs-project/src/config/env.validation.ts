@@ -1,4 +1,5 @@
 import * as Joi from 'joi';
+import { VIDEO_UPLOAD_DEFAULTS } from './video.config';
 
 export const envValidationSchema = Joi.object({
   NODE_ENV: Joi.string()
@@ -21,4 +22,29 @@ export const envValidationSchema = Joi.object({
   MAIL_PORT: Joi.number().default(1025),
   MAIL_FROM: Joi.string().default('"StreamTube" <noreply@streamtube.com>'),
   SWAGGER_ENABLED: Joi.string().valid('true', 'false').default('false'),
+  STORAGE_ENDPOINT: Joi.string().uri().default('http://minio:9000'),
+  STORAGE_PUBLIC_ENDPOINT: Joi.string().uri(),
+  STORAGE_REGION: Joi.string().default('us-east-1'),
+  STORAGE_ACCESS_KEY: Joi.string().required(),
+  STORAGE_SECRET_KEY: Joi.string().required(),
+  STORAGE_BUCKET: Joi.string().default('streamtube-videos'),
+  STORAGE_PRESIGNED_URL_EXPIRATION_SECONDS: Joi.number()
+    .integer()
+    .min(60)
+    .max(7 * 24 * 3600)
+    .default(3600),
+  REDIS_HOST: Joi.string().default('redis'),
+  REDIS_PORT: Joi.number().port().default(6379),
+  QUEUE_PREFIX: Joi.string().default('streamtube'),
+  VIDEO_UPLOAD_MAX_SIZE_BYTES: Joi.number()
+    .integer()
+    .min(1)
+    .default(VIDEO_UPLOAD_DEFAULTS.MAX_SIZE_BYTES),
+  VIDEO_UPLOAD_PART_SIZE_BYTES: Joi.number()
+    .integer()
+    .min(VIDEO_UPLOAD_DEFAULTS.MIN_PART_SIZE_BYTES)
+    .max(VIDEO_UPLOAD_DEFAULTS.MAX_PART_SIZE_BYTES)
+    .default(VIDEO_UPLOAD_DEFAULTS.PART_SIZE_BYTES),
+  VIDEO_PROCESSING_ATTEMPTS: Joi.number().integer().min(1).default(3),
+  VIDEO_PROCESSING_BACKOFF_MS: Joi.number().integer().min(0).default(5000),
 });

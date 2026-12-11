@@ -37,47 +37,28 @@ How each external system is handled in tests. These strategies were confirmed wi
 
 ---
 
-## Object Storage — Local Filesystem
+## Object Storage — Real MinIO (Docker)
 
-**Strategy:** Local filesystem storage in development and tests. S3 in production.
+**Strategy:** Real S3-compatible storage via the Docker `minio` service in `compose.yaml` (decided in `phase-03-videos/TD-02`; replaces the earlier local-filesystem suggestion). AWS S3 in production uses the same client code.
 
-**Approach:**
-- The storage layer should use an abstraction (e.g., `StorageService` interface) that allows switching between local filesystem and S3
-- In tests, use the local filesystem adapter — no mocking needed
-- Use a temporary directory for test uploads: `os.tmpdir()` or a dedicated `test-uploads/` directory
-- Clean up test files in `afterAll`
+**Connection config for tests:** the `storage` config namespace (`STORAGE_ENDPOINT=http://minio:9000`, `STORAGE_BUCKET`, credentials) loaded from `.env` via `setupFiles: ["dotenv/config"]` — never `localhost`.
 
-**Setup pattern:**
+**Test isolation:**
+- Use object keys under a per-suite prefix (e.g., `test/<suite>/<uuid>`) so suites never collide.
+- Delete the objects a test created in `afterEach`/`afterAll` (`DeleteObjectCommand`); abort multipart uploads a test left open.
+- Never mock the S3 client in integration tests — presigned URLs, multipart completion and Range reads are exactly the contracts that need proof.
+
+**Integration test shape:**
 ```typescript
-// In test module setup
-{
-  provide: 'STORAGE_CONFIG',
-  useValue: {
-    driver: 'local',
-    basePath: path.join(os.tmpdir(), 'streamtube-test-uploads'),
-  },
-}
-```
-
-**Integration test:**
-```typescript
-import * as fs from 'fs';
-import * as path from 'path';
-import * as os from 'os';
-
 describe('StorageService (integration)', () => {
-  const testDir = path.join(os.tmpdir(), 'streamtube-test-uploads');
-
-  afterAll(() => {
-    fs.rmSync(testDir, { recursive: true, force: true });
-  });
-
-  it('should upload and retrieve a file', async () => {
-    const buffer = Buffer.from('test content');
-    const key = await storageService.upload(buffer, 'test.txt');
-
-    const retrieved = await storageService.get(key);
-    expect(retrieved.toString()).toBe('test content');
+  it('completes a multipart upload uploaded through presigned part URLs', async () => {
+    const { uploadId } = await storage.createMultipartUpload(key, 'video/mp4');
+    const url = await storage.presignUploadPart(key, uploadId, 1);
+    const response = await fetch(url, { method: 'PUT', body: bytes });
+    await storage.completeMultipartUpload(key, uploadId, [
+      { partNumber: 1, etag: response.headers.get('etag')! },
+    ]);
+    expect((await storage.headObject(key)).size).toBe(bytes.length);
   });
 });
 ```
@@ -86,7 +67,7 @@ describe('StorageService (integration)', () => {
 
 ## Message Queue — Real (Docker)
 
-**Strategy:** Real message broker in Docker. The specific technology is TBD per the architecture diagram (likely BullMQ with Redis or RabbitMQ).
+**Strategy:** Real message broker in Docker. BullMQ on the Docker `redis` service (decided in `phase-03-videos/TD-03`).
 
 **When the queue technology is chosen, configure:**
 - A queue broker service in `compose.yaml` (e.g., Redis for BullMQ, RabbitMQ for AMQP)
@@ -99,7 +80,7 @@ describe('StorageService (integration)', () => {
 // In test module
 BullModule.forRoot({
   connection: {
-    host: process.env.REDIS_HOST ?? 'localhost',
+    host: process.env.REDIS_HOST ?? 'redis',
     port: Number(process.env.REDIS_PORT ?? 6379),
   },
 }),

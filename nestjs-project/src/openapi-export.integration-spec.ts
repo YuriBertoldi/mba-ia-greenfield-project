@@ -128,4 +128,41 @@ describe('exportSpec (integration)', () => {
       }
     }
   });
+
+  it('includes the video upload and delivery paths', () => {
+    const paths = document.paths as Record<string, Record<string, unknown>>;
+
+    expect(Object.keys(paths)).toEqual(
+      expect.arrayContaining([
+        '/videos',
+        '/videos/{publicId}',
+        '/videos/{publicId}/upload/parts',
+        '/videos/{publicId}/upload/complete',
+        '/videos/{publicId}/stream',
+        '/videos/{publicId}/download',
+        '/videos/{publicId}/thumbnail',
+      ]),
+    );
+  });
+
+  it('marks stream, download and thumbnail as public and the rest as protected', () => {
+    const paths = document.paths as Record<
+      string,
+      Record<string, Record<string, unknown>>
+    >;
+    const isProtected = (path: string, method: string): boolean => {
+      const security = paths[path][method].security as
+        | Array<Record<string, unknown>>
+        | undefined;
+      return security?.some((req) => 'access-token' in req) ?? false;
+    };
+
+    expect(isProtected('/videos', 'post')).toBe(true);
+    expect(isProtected('/videos/{publicId}/upload/complete', 'post')).toBe(
+      true,
+    );
+    expect(isProtected('/videos/{publicId}/stream', 'get')).toBe(false);
+    expect(isProtected('/videos/{publicId}/download', 'get')).toBe(false);
+    expect(isProtected('/videos/{publicId}/thumbnail', 'get')).toBe(false);
+  });
 });
